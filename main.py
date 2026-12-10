@@ -32,6 +32,17 @@ TRAIL_GIVEBACK = 0.12
 MAX_HOLD_BATCHES = 240
 BUY_SLIPPAGE_BPS = 1200
 SELL_SLIPPAGE_BPS = 2500
+GRADUATION_ZONE = 60 * LAMPORTS  # real reserves near bonding-curve completion
+GRADUATION_BOOST = 1.6
+
+
+def volatility(prices):
+    """Mean absolute step change; 0 when history is too short."""
+    if len(prices) < 3:
+        return 0.0
+    steps = [abs(prices[i] / prices[i - 1] - 1.0)
+             for i in range(1, len(prices)) if prices[i - 1] > 0]
+    return sum(steps) / len(steps) if steps else 0.0
 
 
 class MintState:
@@ -183,7 +194,13 @@ class Bot:
                     break
                 st = self.mints[mint]
                 cap_by_reserve = st.real_reserves * self.max_order_bps // 10000
-                size = min(CLIP_LAMPORTS, cash * 12 // 100, cap_by_reserve,
+                clip = CLIP_LAMPORTS
+                if st.real_reserves >= GRADUATION_ZONE:
+                    clip = int(clip * GRADUATION_BOOST)
+                vol = volatility(list(st.prices))
+                if vol > 0.06:
+                    clip = clip * 3 // 5  # scale down into violent tapes
+                size = min(clip, cash * 12 // 100, cap_by_reserve,
                            st.real_reserves * 2 // 100)
                 if size < 20_000_000 or spent + size > cash:
                     continue
